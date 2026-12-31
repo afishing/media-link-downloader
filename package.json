@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check src/renderer.js && node --check douyin-browser.cjs && node --check url-utils.cjs && node --check scripts/verify.mjs && node scripts/test-url-utils.mjs && node scripts/test-download-options.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check src/renderer.js && node --check douyin-browser.cjs && node --check url-utils.cjs && node --check scripts/verify.mjs && node scripts/test-url-utils.mjs && node scripts/test-download-options.cjs && node --test scripts/test-queue.cjs",
     "verify": "node scripts/verify.mjs",
     "dist:win": "electron-builder --win --x64"
   },

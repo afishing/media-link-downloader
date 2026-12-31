@@ -8,6 +8,9 @@ const messages = {
     contentInfo: '内容信息', waiting: '等待解析', emptyHint: '解析后将在这里显示标题、作者和可用格式', cover: '封面',
     downloadQuality: '下载质量', bestQuality: '最佳可用质量（自动合并）', saveMetadata: '同时保存封面、文案和元数据', addQueue: '加入下载队列',
     downloadQueue: '下载队列', retry: '按原设置重试', clearDone: '清除已完成', noTasks: '还没有下载任务', chooseFolder: '选择保存位置', defaultOutput: '未选择，使用默认目录',
+    allTasks: '全部', activeTasks: '进行中', queueSearch: '搜索标题或平台', noMatches: '没有符合条件的任务',
+    visible: '当前可见', retryVisible: '依次重试失败项', clearVisible: '清除可见完成项', batchProgress: '本轮已处理',
+    stopBatch: '处理完当前项后停止', stopping: '即将停止',
     preparing: '准备中', waitingStart: '等待开始',
     done: '完成', failed: '失败', saved: '已保存到本地', downloading: '下载中', processing: '处理中', seconds: '秒', unknownDuration: '时长未知',
     noDescription: '暂无文案', autoMergeAudio: '自动合并音频', parseFailed: '解析失败', emptyInput: '请先粘贴链接或平台分享文案',
@@ -24,6 +27,9 @@ const messages = {
     contentInfo: 'Content details', waiting: 'Waiting', emptyHint: 'The title, creator, and available formats will appear here', cover: 'Cover',
     downloadQuality: 'Download quality', bestQuality: 'Best available quality (auto merge)', saveMetadata: 'Also save the cover, caption, and metadata', addQueue: 'Add to download queue',
     downloadQueue: 'Download queue', retry: 'Retry with saved settings', clearDone: 'Clear completed', noTasks: 'No download tasks yet', chooseFolder: 'Choose save folder', defaultOutput: 'Not selected; using the default folder',
+    allTasks: 'All', activeTasks: 'Active', queueSearch: 'Search title or platform', noMatches: 'No matching tasks',
+    visible: 'Showing', retryVisible: 'Retry visible failures', clearVisible: 'Clear visible completed', batchProgress: 'Batch processed',
+    stopBatch: 'Stop after current', stopping: 'Stopping',
     preparing: 'Preparing', waitingStart: 'Waiting to start',
     done: 'Done', failed: 'Failed', saved: 'Saved locally', downloading: 'Downloading', processing: 'Processing', seconds: 'sec', unknownDuration: 'Duration unknown',
     noDescription: 'No caption available', autoMergeAudio: 'audio merged automatically', parseFailed: 'Inspection failed', emptyInput: 'Paste a link or shared post text first',
@@ -44,6 +50,8 @@ const state = {
   inspectedUrl: '',
   outputDir: '',
   tasks: new Map(),
+  filter: 'all',
+  batch: null,
   language: readSetting('language', 'zh') === 'en' ? 'en' : 'zh',
   theme: readSetting('theme', 'light') === 'dark' ? 'dark' : 'light',
   busy: false,
@@ -84,9 +92,14 @@ function applyLanguage() {
   $('outputPath').textContent = state.outputDir || t('defaultOutput');
   renderThemeButton();
   setBusy(state.busy);
-  if (state.media) renderMedia(state.media);
+  if (state.media) {
+    const format = $('formatSelect').value;
+    renderMedia(state.media);
+    if (format) $('formatSelect').value = format;
+  }
   else if (state.errorRaw) showError(state.errorRaw);
   for (const task of state.tasks.values()) renderTaskText(task);
+  refreshQueue();
   saveSetting('language', state.language);
 }
 
@@ -112,7 +125,7 @@ function taskCard(task) {
   retry.type = 'button';
   retry.className = 'link retry';
   retry.hidden = true;
-  retry.onclick = () => { if (task.statusKey === 'failed') runTask(task); };
+  retry.onclick = () => { if (!state.batch && task.statusKey === 'failed') runTask(task); };
   element.appendChild(retry);
   return element;
 }
@@ -159,20 +172,82 @@ $('inspectBtn').onclick = async () => {
 
 const emptyQueue = $('queueList').querySelector('.empty');
 
+const filters = [...$('queueFilters').querySelectorAll('button')];
+
+function currentView() {
+  // Newest cards first, in the same order as the list.
+  return DownloadQueue.view([...state.tasks.values()].reverse(), $('queueSearch').value, state.filter, platformKey);
+}
+
 function refreshQueue() {
-  $('queueCount').textContent = state.tasks.size;
-  $('clearDone').disabled = !Array.from(state.tasks.values()).some(task => task.statusKey === 'done');
   if (!state.tasks.size) {
-    emptyQueue.querySelector('p').textContent = t('noTasks');
+    $('queueSearch').value = '';
+    state.filter = 'all';
+  }
+  const { counts, visible } = currentView();
+  const shown = new Set(visible);
+  for (const task of state.tasks.values()) {
+    const card = $('task-' + task.id);
+    card.hidden = !shown.has(task);
+    card.querySelector('.retry').disabled = !!state.batch;
+  }
+  $('queueCount').textContent = state.tasks.size;
+  $('queueTools').hidden = !state.tasks.size;
+  for (const button of filters) {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
+    button.querySelector('b').textContent = counts[button.dataset.filter];
+  }
+  const filtered = state.filter !== 'all' || $('queueSearch').value.trim();
+  $('clearDone').textContent = t(filtered ? 'clearVisible' : 'clearDone');
+  $('clearDone').disabled = !visible.some(task => task.statusKey === 'done');
+  const failures = visible.filter(task => task.statusKey === 'failed').length;
+  $('retryVisible').hidden = !!state.batch || !failures;
+  $('retryVisible').textContent = t('retryVisible') + ' (' + failures + ')';
+  $('stopBatch').hidden = !state.batch;
+  $('stopBatch').disabled = !!state.batch?.stopping;
+  $('stopBatch').textContent = t(state.batch?.stopping ? 'stopping' : 'stopBatch');
+  $('queueSummary').textContent = state.batch
+    ? t('batchProgress') + ' ' + state.batch.finished + '/' + state.batch.total
+    : t('visible') + ' ' + visible.length + '/' + state.tasks.size;
+  if (visible.length) emptyQueue.remove();
+  else {
+    emptyQueue.querySelector('p').textContent = t(state.tasks.size ? 'noMatches' : 'noTasks');
     $('queueList').appendChild(emptyQueue);
   }
 }
 
+$('queueSearch').oninput = refreshQueue;
+for (const button of filters) {
+  button.onclick = () => {
+    state.filter = button.dataset.filter;
+    refreshQueue();
+  };
+}
+
+$('retryVisible').onclick = async () => {
+  if (state.batch) return;
+  const batch = DownloadQueue.createBatch(currentView().visible);
+  if (!batch.total) return;
+  state.batch = batch;
+  refreshQueue();
+  try {
+    await batch.run(runTask, refreshQueue);
+  } finally {
+    state.batch = null;
+    refreshQueue();
+  }
+};
+
+$('stopBatch').onclick = () => {
+  state.batch?.stop();
+  refreshQueue();
+};
+
 $('clearDone').onclick = () => {
-  for (const [id, task] of state.tasks) {
+  for (const task of currentView().visible) {
     if (task.statusKey !== 'done') continue;
-    $('task-' + id)?.remove();
-    state.tasks.delete(id);
+    $('task-' + task.id)?.remove();
+    state.tasks.delete(task.id);
   }
   refreshQueue();
 };
@@ -255,7 +330,8 @@ function updateTask(event) {
   const task = state.tasks.get(event.taskId);
   const element = $(`task-${event.taskId}`);
   if (!task || !element || task.statusKey === 'done' || task.statusKey === 'failed') return;
-  task.percent = Math.max(0, Math.min(100, Number(event.percent ?? task.percent ?? 0)));
+  const percent = Number(event.percent ?? task.percent ?? 0);
+  if (Number.isFinite(percent)) task.percent = Math.max(0, Math.min(100, percent));
   if (event.statusKey) { task.statusKey = event.statusKey; task.statusText = ''; }
   if (event.statusText) { task.statusText = event.statusText; task.statusKey = ''; }
   if (event.messageKey) { task.messageKey = event.messageKey; task.messageText = ''; }
