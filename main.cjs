@@ -148,7 +148,9 @@ ipcMain.handle('download-url', async (event, options) => {
   try { await runYtdlp(args, event.sender, taskId); return { ok: true }; }
   catch (error) {
     if (/403|Forbidden/i.test(error.message) && normalizeFormat(format) !== 'bv*+ba/b') {
-      const fallback = addYoutubeClientArgs(['--newline', '--progress', '--no-warnings', '--retries', '3', '--fragment-retries', '3', '--socket-timeout', '30', '-o', template, '--format', 'bv*+ba/b', '--merge-output-format', 'mp4', '--ffmpeg-location', bundledBinary(ffmpegName), '--', url], url);
+      // Only the format changes. Keep metadata and all other task options.
+      const fallback = args.slice();
+      fallback[fallback.indexOf('--format') + 1] = 'bv*+ba/b';
       try { await runYtdlp(fallback, event.sender, taskId); return { ok: true, retried: true }; }
       catch (retryError) { return { ok: false, error: `${retryError.message}\n已自动使用最佳格式重试。` }; }
     }
