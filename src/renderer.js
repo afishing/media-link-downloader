@@ -7,7 +7,7 @@ const messages = {
     mediaLink: '媒体链接', inputPlaceholder: '粘贴一个链接或平台分享文案', inspect: '解析链接', inspecting: '解析中…',
     contentInfo: '内容信息', waiting: '等待解析', emptyHint: '解析后将在这里显示标题、作者和可用格式', cover: '封面',
     downloadQuality: '下载质量', bestQuality: '最佳可用质量（自动合并）', saveMetadata: '同时保存封面、文案和元数据', addQueue: '加入下载队列',
-    downloadQueue: '下载队列', noTasks: '还没有下载任务', chooseFolder: '选择保存位置', defaultOutput: '未选择，使用默认目录',
+    downloadQueue: '下载队列', retry: '按原设置重试', clearDone: '清除已完成', noTasks: '还没有下载任务', chooseFolder: '选择保存位置', defaultOutput: '未选择，使用默认目录',
     preparing: '准备中', waitingStart: '等待开始',
     done: '完成', failed: '失败', saved: '已保存到本地', downloading: '下载中', processing: '处理中', seconds: '秒', unknownDuration: '时长未知',
     noDescription: '暂无文案', autoMergeAudio: '自动合并音频', parseFailed: '解析失败', emptyInput: '请先粘贴链接或平台分享文案',
@@ -23,7 +23,7 @@ const messages = {
     mediaLink: 'Media link', inputPlaceholder: 'Paste a link or shared post text', inspect: 'Inspect link', inspecting: 'Inspecting…',
     contentInfo: 'Content details', waiting: 'Waiting', emptyHint: 'The title, creator, and available formats will appear here', cover: 'Cover',
     downloadQuality: 'Download quality', bestQuality: 'Best available quality (auto merge)', saveMetadata: 'Also save the cover, caption, and metadata', addQueue: 'Add to download queue',
-    downloadQueue: 'Download queue', noTasks: 'No download tasks yet', chooseFolder: 'Choose save folder', defaultOutput: 'Not selected; using the default folder',
+    downloadQueue: 'Download queue', retry: 'Retry with saved settings', clearDone: 'Clear completed', noTasks: 'No download tasks yet', chooseFolder: 'Choose save folder', defaultOutput: 'Not selected; using the default folder',
     preparing: 'Preparing', waitingStart: 'Waiting to start',
     done: 'Done', failed: 'Failed', saved: 'Saved locally', downloading: 'Downloading', processing: 'Processing', seconds: 'sec', unknownDuration: 'Duration unknown',
     noDescription: 'No caption available', autoMergeAudio: 'audio merged automatically', parseFailed: 'Inspection failed', emptyInput: 'Paste a link or shared post text first',
@@ -41,6 +41,7 @@ function readSetting(key, fallback) {
 
 const state = {
   media: null,
+  inspectedUrl: '',
   outputDir: '',
   tasks: new Map(),
   language: readSetting('language', 'zh') === 'en' ? 'en' : 'zh',
@@ -107,12 +108,21 @@ function taskCard(task) {
   element.className = 'queue-item';
   element.id = `task-${task.id}`;
   element.innerHTML = `<div class="task-head"><span class="task-title">${escapeHtml(task.title)}</span><span class="task-status"></span></div><div class="progress"><i style="width:0%"></i></div><div class="task-meta"><span class="task-percent"></span><span class="task-platform"></span></div>`;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'link retry';
+  retry.hidden = true;
+  retry.onclick = () => { if (task.statusKey === 'failed') runTask(task); };
+  element.appendChild(retry);
   return element;
 }
 
 function renderTaskText(task) {
   const element = $(`task-${task.id}`);
   if (!element) return;
+  const retry = element.querySelector('.retry');
+  retry.hidden = task.statusKey !== 'failed';
+  retry.textContent = t('retry');
   element.querySelector('.task-status').textContent = task.statusKey ? t(task.statusKey) : (task.statusText || t('downloading'));
   element.querySelector('.task-percent').textContent = task.messageKey ? t(task.messageKey) : (task.messageText || `${task.percent.toFixed(0)}%`);
   element.querySelector('.task-platform').textContent = platformKey(task.platform);
@@ -136,6 +146,7 @@ $('inspectBtn').onclick = async () => {
   const taskId = createTaskId();
   try {
     state.media = await window.downloader.inspectUrl({ url, taskId });
+    state.inspectedUrl = url;
     renderMedia(state.media);
   } catch (error) {
     state.media = null;
@@ -146,37 +157,66 @@ $('inspectBtn').onclick = async () => {
   }
 };
 
-$('downloadBtn').onclick = async () => {
-  if (!state.media) return;
-  const taskId = createTaskId();
-  const task = {
-    id: taskId,
-    title: state.media.title,
-    platform: state.media.platform,
-    url: $('urlInput').value.trim(),
-    percent: 0,
-    statusKey: 'preparing',
-    messageKey: 'waitingStart',
-    statusText: '',
-    messageText: ''
-  };
-  state.tasks.set(taskId, task);
-  const card = taskCard(task);
-  $('queueList').querySelector('.empty')?.remove();
-  $('queueList').prepend(card);
+const emptyQueue = $('queueList').querySelector('.empty');
+
+function refreshQueue() {
   $('queueCount').textContent = state.tasks.size;
-  renderTaskText(task);
-  const result = await window.downloader.downloadUrl({
-    url: task.url,
-    taskId,
-    outputDir: state.outputDir || defaultDirectory(),
-    format: $('formatSelect').value,
-    writeDescription: $('metadataCheck').checked
-  });
-  updateTask({ taskId, statusKey: result.ok ? 'done' : 'failed', percent: result.ok ? 100 : 0, messageKey: result.ok ? 'saved' : '', messageText: result.ok ? '' : friendlyError(result.error) });
+  $('clearDone').disabled = !Array.from(state.tasks.values()).some(task => task.statusKey === 'done');
+  if (!state.tasks.size) {
+    emptyQueue.querySelector('p').textContent = t('noTasks');
+    $('queueList').appendChild(emptyQueue);
+  }
+}
+
+$('clearDone').onclick = () => {
+  for (const [id, task] of state.tasks) {
+    if (task.statusKey !== 'done') continue;
+    $('task-' + id)?.remove();
+    state.tasks.delete(id);
+  }
+  refreshQueue();
 };
 
-function defaultDirectory() { return state.outputDir; }
+$('downloadBtn').onclick = () => {
+  if (!state.media || state.busy) return;
+  const task = {
+    title: state.media.title,
+    platform: state.media.platform,
+    options: {
+      url: state.inspectedUrl,
+      outputDir: state.outputDir,
+      format: $('formatSelect').value,
+      writeDescription: $('metadataCheck').checked
+    }
+  };
+  return runTask(task);
+};
+
+async function runTask(task) {
+  // A retry gets a new event ID but keeps its original options and card.
+  const card = task.id ? $('task-' + task.id) : taskCard(task);
+  if (task.id) state.tasks.delete(task.id);
+  const taskId = createTaskId();
+  Object.assign(task, {
+    id: taskId, percent: 0, statusKey: 'preparing', messageKey: 'waitingStart',
+    statusText: '', messageText: ''
+  });
+  card.id = 'task-' + taskId;
+  state.tasks.set(taskId, task);
+  emptyQueue.remove();
+  $('queueList').prepend(card);
+  refreshQueue();
+  updateTask({ taskId, percent: 0 });
+
+  try {
+    const result = await window.downloader.downloadUrl({ ...task.options, taskId });
+    if (!result.ok) throw new Error(result.error || t('failed'));
+    updateTask({ taskId, statusKey: 'done', percent: 100, messageKey: 'saved' });
+  } catch (error) {
+    updateTask({ taskId, statusKey: 'failed', percent: 0, messageText: friendlyError(error.message || String(error)) });
+  }
+  refreshQueue();
+}
 
 function renderMedia(media) {
   $('emptyState').classList.add('hidden');
@@ -214,7 +254,7 @@ function showError(message) {
 function updateTask(event) {
   const task = state.tasks.get(event.taskId);
   const element = $(`task-${event.taskId}`);
-  if (!task || !element) return;
+  if (!task || !element || task.statusKey === 'done' || task.statusKey === 'failed') return;
   task.percent = Math.max(0, Math.min(100, Number(event.percent ?? task.percent ?? 0)));
   if (event.statusKey) { task.statusKey = event.statusKey; task.statusText = ''; }
   if (event.statusText) { task.statusText = event.statusText; task.statusKey = ''; }

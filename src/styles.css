@@ -136,3 +136,9 @@ footer { gap: 14px; margin-top: 24px; padding: 17px 4px 0; border-top: 1px solid
   .top-actions { gap: 5px; }
   .ghost { padding: 6px; }
 }
+
+.queue .section-title { flex-wrap: wrap; gap: 8px; }
+#clearDone { margin-left: auto; font-size: 12px; }
+#clearDone:disabled { opacity: .5; cursor: default; }
+.retry { margin-top: 10px; padding: 3px 0; font-size: 12px; font-weight: 600; }
+.task-percent { overflow-wrap: anywhere; }
