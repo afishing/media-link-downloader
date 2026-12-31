@@ -49,11 +49,38 @@
         <div id="mediaInfo" class="media-info hidden"><img id="thumbnail" data-i18n-alt="cover" alt="封面"><div><h3 id="mediaTitle"></h3><p id="mediaAuthor"></p><p id="mediaDescription" class="description"></p></div></div>
         <div id="formatArea" class="format-area hidden"><label for="formatSelect" data-i18n="downloadQuality">下载质量</label><select id="formatSelect"><option value="bv*+ba/b" data-i18n="bestQuality">最佳可用质量</option></select><label class="check"><input id="metadataCheck" type="checkbox" checked> <span data-i18n="saveMetadata">同时保存封面、文案和元数据</span></label><button id="downloadBtn" class="primary full" type="button" data-i18n="addQueue">加入下载队列</button></div>
       </section>
-      <section class="card queue"><div class="section-title"><h3 data-i18n="downloadQueue">下载队列</h3><span id="queueCount" class="count">0</span></div><div id="queueList" class="queue-list"><div class="empty small"><div class="empty-icon">▤</div><p data-i18n="noTasks">还没有下载任务</p></div></div></section>
+      <section class="card queue">
+        <div class="section-title">
+          <h3 data-i18n="downloadQueue">下载队列</h3>
+          <button id="clearDone" class="link" type="button" disabled data-i18n="clearDone">清除已完成</button>
+          <span id="queueCount" class="count">0</span>
+        </div>
+        <div class="queue-tools" id="queueTools" hidden>
+          <label>
+            <span class="sr-only" data-i18n="queueSearch">搜索标题或平台</span>
+            <input id="queueSearch" type="search" autocomplete="off" data-i18n-placeholder="queueSearch">
+          </label>
+          <div class="queue-filters" id="queueFilters">
+            <button type="button" data-filter="all"><span data-i18n="allTasks">全部</span> <b></b></button>
+            <button type="button" data-filter="active"><span data-i18n="activeTasks">进行中</span> <b></b></button>
+            <button type="button" data-filter="failed"><span data-i18n="failed">失败</span> <b></b></button>
+            <button type="button" data-filter="done"><span data-i18n="done">完成</span> <b></b></button>
+          </div>
+          <div class="queue-actions">
+            <span id="queueSummary" role="status"></span>
+            <button id="retryVisible" class="link" type="button" hidden></button>
+            <button id="stopBatch" class="link" type="button" hidden></button>
+          </div>
+        </div>
+        <div id="queueList" class="queue-list">
+          <div class="empty small"><div class="empty-icon">▤</div><p data-i18n="noTasks">还没有下载任务</p></div>
+        </div>
+      </section>
     </div>
 
     <footer><button id="folderBtn" class="link" type="button" data-i18n="chooseFolder">选择保存位置</button><span id="outputPath">未选择，使用默认目录</span></footer>
   </main>
+  <script src="./queue.js"></script>
   <script src="./renderer.js"></script>
 </body>
 </html>
